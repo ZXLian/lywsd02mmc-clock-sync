@@ -27,6 +27,10 @@ from bleak.exc import BleakError
 SERVICE_UUID = "ebe0ccb0-7a0a-4b0c-8a1a-6ff2997da3a6"
 TIME_UUID = "ebe0ccb7-7a0a-4b0c-8a1a-6ff2997da3a6"
 BATTERY_UUID = "ebe0ccc4-7a0a-4b0c-8a1a-6ff2997da3a6"
+MI_SERVICE_UUID = "0000fe95-0000-1000-8000-00805f9b34fb"
+
+DEVICE_NAME = "LYWSD02MMC"
+PRODUCT_IDS = {0x2542, 0x16E4}  # Hardware revisions of LYWSD02MMC
 
 TIME_PAYLOAD = struct.Struct("<Ib")
 MAC_PATTERN = re.compile(r"^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
@@ -116,8 +120,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Also print log lines to stdout",
     )
+    parser.add_argument(
+        "--discover",
+        action="store_true",
+        help="Scan for the device, print its MAC to stdout, and exit without writing",
+    )
 
     args = parser.parse_args()
+    if args.discover:
+        return args
     args.mac = args.mac.upper().strip()
     if not MAC_PATTERN.fullmatch(args.mac):
         parser.error(f"Invalid MAC address: {args.mac}")
@@ -145,6 +156,29 @@ async def discover_device(mac: str, timeout: float):
             if time.monotonic() >= deadline:
                 return None
             await asyncio.sleep(0.2)
+
+
+async def discover_mac(timeout: float) -> str | None:
+    """Find an LYWSD02MMC by advertised name or MiBeacon product id (read-only)."""
+    found: list[str] = []
+
+    def callback(device, adv) -> None:
+        if found:
+            return
+        if (adv.local_name or device.name) == DEVICE_NAME:
+            found.append(device.address.upper())
+            return
+        payload = adv.service_data.get(MI_SERVICE_UUID)
+        if payload and len(payload) >= 4:
+            product_id = payload[2] | (payload[3] << 8)
+            if product_id in PRODUCT_IDS:
+                found.append(device.address.upper())
+
+    async with BleakScanner(detection_callback=callback, scanning_mode="active"):
+        deadline = time.monotonic() + timeout
+        while not found and time.monotonic() < deadline:
+            await asyncio.sleep(0.2)
+    return found[0] if found else None
 
 
 async def write_clock(args: argparse.Namespace, utc_epoch: int, timezone: int,
@@ -235,6 +269,13 @@ async def run_verify(args: argparse.Namespace, timezone: int) -> None:
 def main() -> int:
     """Entry point; always exits cleanly after logging the outcome."""
     args = parse_args()
+    if args.discover:
+        mac = asyncio.run(discover_mac(args.timeout))
+        if mac is None:
+            return 1
+        print(mac, flush=True)
+        return 0
+
     setup_logging(args.log_file, args.console)
     log.info("mac=%s action=start verify=%s tz=%d", args.mac, args.verify, args.timezone)
 

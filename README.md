@@ -19,7 +19,7 @@
 lywsd02mmc-clock-sync/
 ├── lywsd02mmc_clock.py   # 主程序（单文件，Python 3）
 ├── requirements.txt      # 依赖清单
-├── run-sync.bat          # 通用一键运行模板（不含任何 MAC，读环境变量）
+├── run-sync.bat          # 通用一键运行模板（首次自动发现 MAC 并记住，不含任何 MAC）
 ├── README.md             # 本说明
 ├── LICENSE               # MIT
 └── .gitignore            # 忽略日志、缓存、虚拟环境
@@ -37,6 +37,8 @@ python -m pip install -r .\requirements.txt
 
 依赖只有一个 `bleak`（Windows 上自动使用 WinRT 蓝牙后端）。
 
+> **Windows 常见坑**：如果系统里的 `python` 指向 Microsoft Store 的 `WindowsApps\python.exe` 存根（运行 `python -m pip install bleak` 无输出、双击脚本没反应），请改用真实安装的 Python，或设置用户环境变量 `LYWSD02MMC_PYTHON` 指向它的 `python.exe` 完整路径。`run-sync.bat` 会自动探测带 `bleak` 的解释器，优先使用 `LYWSD02MMC_PYTHON`。
+
 ### 第 2 步：找到设备的 MAC 地址
 
 任选一种方式：
@@ -45,7 +47,7 @@ python -m pip install -r .\requirements.txt
 - **米家 App**：设备详情页 → 更多设置 → 关于 / 设备信息，查看蓝牙 MAC。
 - **命令行扫描**：`python -c "import asyncio; from bleak import BleakScanner; asyncio.run(...)"` 或参考 `bleak` 的官方扫描示例，寻找名称为 `LYWSD02MMC` 的设备。
 
-> 本项目不在代码里硬编码任何真实 MAC，运行时通过 `--mac` 或环境变量提供。
+> 本项目不在代码里硬编码任何真实 MAC，运行时通过 `--mac` 或环境变量提供；直接用 `run-sync.bat` 的话，**这一步可跳过**，它会自动扫描并记住设备 MAC。
 
 ### 第 3 步：先验证，再启用
 
@@ -79,19 +81,15 @@ python .\lywsd02mmc_clock.py --console
 
 不想敲命令，有两种点一下就跑的方式。
 
-### 方式 A：双击 `run-sync.bat`
+### 方式 A：双击 `run-sync.bat`（推荐，零配置）
 
-1. **只需一次**：打开 PowerShell 或 cmd，把真实 MAC 写入用户环境变量（注意 `setx` 只对新打开的窗口生效，执行完关掉终端即可）：
-
-   ```cmd
-   setx LYWSD02MMC_MAC "AA:BB:CC:DD:EE:FF"
-   ```
-
-2. 之后**双击 `run-sync.bat`** 就会立即对时一次，窗口显示日志，按任意键关闭。
-3. 若未设置环境变量，脚本会给出提示并暂停，不会写错设备。
+1. **首次双击**：脚本发现本机还没有保存 MAC，会自动用蓝牙扫描找 `LYWSD02MMC`（按设备名或 MiBeacon product id 识别），找到后通过 `setx` 写入用户环境变量 `LYWSD02MMC_MAC`，并**紧接着完成这一次对时**，全程无需手工输入。
+2. **之后双击**：直接读取已保存的 MAC 对时，不再扫描，窗口显示日志，按任意键关闭。
+3. 如果首次扫描不到设备，会提示确认蓝牙已开启、传感器靠近电脑，然后暂停退出，不会写错设备。
 4. 命令行下还可以转发参数，例如 `run-sync.bat --verify --hold-seconds 25`。
+5. 换了一块表时，手动覆盖一次环境变量即可：`setx LYWSD02MMC_MAC "新MAC"`（需重开窗口生效）。
 
-> `run-sync.bat` 是通用模板，**不包含任何 MAC 地址或本机路径**，可以安全放进公开仓库；真实 MAC 只留在你自己的环境变量中。
+> `run-sync.bat` 是通用模板，**不包含任何 MAC 地址或本机路径**，可以安全放进公开仓库；真实 MAC 只存在你本机的用户环境变量里。
 
 ### 方式 B：在任务计划程序里点「运行」
 
@@ -155,8 +153,12 @@ schtasks /Create /TN "LYWSD02MMC Clock Sync" /TR "\"C:\path\to\python.exe\" \"C:
 | `--no-battery` | 关闭 | 跳过电量读取 |
 | `--log-file` | `clock_sync.log` | 日志文件路径 |
 | `--console` | 关闭 | 同时把日志打印到控制台 |
+| `--discover` | 关闭 | 只读扫描并把找到的 MAC 打印到 stdout 后退出（供 `run-sync.bat` 自动配置用） |
 
 ## 常见问题
+
+**Q：双击 `run-sync.bat` 提示 `No Python with bleak found` 或 `Discovery failed`？**
+A：前者说明系统 `python` 是 Microsoft Store 存根或没装 `bleak`，按第 1 步的说明装依赖或用 `LYWSD02MMC_PYTHON` 指定真实解释器；后者会把 Python 的详细报错打印出来，按提示检查蓝牙与设备距离即可。
 
 **Q：为什么第一次扫描提示 `not_found`，重试却成功了？**
 A：这款墨水屏表的广播间隔偏长，Windows WinRT 后端又要求先扫描到设备才能发起 GATT 连接。默认超时 30 秒 + 1 次重试已覆盖大部分情况；若仍频繁失败，可适当增大 `--timeout`。
@@ -192,6 +194,8 @@ A：不能。温湿度走加密的 MiBeacon v5 Service Data（`0xFE95`），需�
 - 米家账号、token、bindkey、云端凭据
 - 个人姓名、邮箱、本机用户名、绝对路径
 - 运行日志文件（含你配置的 MAC，由 `.gitignore` 排除，**请勿自行上传**）
+
+`run-sync.bat` 首次运行时自动发现的 MAC 只写入**本机用户环境变量** `LYWSD02MMC_MAC`，不会写回任何仓库文件，开源代码中始终不含真实 MAC。
 
 Git 提交使用 GitHub noreply 邮箱，不暴露个人邮箱地址。
 
