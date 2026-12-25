@@ -1,4 +1,4 @@
-# lywsd02mmc-clock
+# lywsd02mmc-clock-sync
 
 > 用 Windows 蓝牙给小米米家电子温湿度计 Pro（LYWSD02MMC）每日自动对时，附带电量读取。
 > Daily clock sync for the Xiaomi LYWSD02MMC e-ink thermometer over BLE GATT.
@@ -16,13 +16,13 @@
 ## 目录结构
 
 ```
-lywsd02mmc-clock/
-├── code/
-│   ├── lywsd02mmc_clock.py   # 主程序（单文件，Python 3）
-│   └── requirements.txt      # 依赖清单
-├── README.md                 # 本说明
-├── LICENSE                   # MIT
-└── .gitignore                # 忽略日志、缓存、虚拟环境
+lywsd02mmc-clock-sync/
+├── lywsd02mmc_clock.py   # 主程序（单文件，Python 3）
+├── requirements.txt      # 依赖清单
+├── run-sync.bat          # 通用一键运行模板（不含任何 MAC，读环境变量）
+├── README.md             # 本说明
+├── LICENSE               # MIT
+└── .gitignore            # 忽略日志、缓存、虚拟环境
 ```
 
 ## 快速开始（3 步）
@@ -32,7 +32,7 @@ lywsd02mmc-clock/
 需要 Windows 10/11 + 可用的蓝牙 LE 适配器 + Python 3.10 及以上。在项目根目录执行：
 
 ```powershell
-python -m pip install -r .\code\requirements.txt
+python -m pip install -r .\requirements.txt
 ```
 
 依赖只有一个 `bleak`（Windows 上自动使用 WinRT 蓝牙后端）。
@@ -52,7 +52,7 @@ python -m pip install -r .\code\requirements.txt
 **强烈建议先跑一次验证模式**，亲手确认墨水屏时间确实被改写：
 
 ```powershell
-python .\code\lywsd02mmc_clock.py --mac AA:BB:CC:DD:EE:FF --verify --hold-seconds 25 --console
+python .\lywsd02mmc_clock.py --mac AA:BB:CC:DD:EE:FF --verify --hold-seconds 25 --console
 ```
 
 执行过程：
@@ -65,15 +65,44 @@ python .\code\lywsd02mmc_clock.py --mac AA:BB:CC:DD:EE:FF --verify --hold-second
 确认成功后，日常同步只需：
 
 ```powershell
-python .\code\lywsd02mmc_clock.py --mac AA:BB:CC:DD:EE:FF --console
+python .\lywsd02mmc_clock.py --mac AA:BB:CC:DD:EE:FF --console
 ```
 
 也可以用环境变量避免每次输入 MAC：
 
 ```powershell
 $env:LYWSD02MMC_MAC = "AA:BB:CC:DD:EE:FF"
-python .\code\lywsd02mmc_clock.py --console
+python .\lywsd02mmc_clock.py --console
 ```
+
+## 图形界面操作（手动触发）
+
+不想敲命令，有两种点一下就跑的方式。
+
+### 方式 A：双击 `run-sync.bat`
+
+1. **只需一次**：打开 PowerShell 或 cmd，把真实 MAC 写入用户环境变量（注意 `setx` 只对新打开的窗口生效，执行完关掉终端即可）：
+
+   ```cmd
+   setx LYWSD02MMC_MAC "AA:BB:CC:DD:EE:FF"
+   ```
+
+2. 之后**双击 `run-sync.bat`** 就会立即对时一次，窗口显示日志，按任意键关闭。
+3. 若未设置环境变量，脚本会给出提示并暂停，不会写错设备。
+4. 命令行下还可以转发参数，例如 `run-sync.bat --verify --hold-seconds 25`。
+
+> `run-sync.bat` 是通用模板，**不包含任何 MAC 地址或本机路径**，可以安全放进公开仓库；真实 MAC 只留在你自己的环境变量中。
+
+### 方式 B：在任务计划程序里点「运行」
+
+按下一节建好每日任务后：
+
+1. `Win + R` → 输入 `taskschd.msc` → 回车；
+2. 左侧「任务计划程序库」选中 `LYWSD02MMC Clock Sync`；
+3. 右侧「操作」栏点 **「运行」**，即刻手动触发一次；
+4. 选中任务 → 下方「历史记录」标签可查看执行结果，或看 `clock_sync.log`。
+
+也可以只建一个没有每日触发器的「仅手动」任务，之后再加每日触发，不必重建。
 
 ## 每日自动运行（Windows 任务计划）
 
@@ -85,16 +114,16 @@ python .\code\lywsd02mmc_clock.py --console
    - 程序/脚本：`python.exe` 的完整路径（可用 `where python` 查询）
    - 添加参数：
      ```
-     "C:\path\to\lywsd02mmc-clock\code\lywsd02mmc_clock.py" --mac AA:BB:CC:DD:EE:FF --log-file "C:\path\to\lywsd02mmc-clock\clock_sync.log"
+     "C:\path\to\lywsd02mmc-clock-sync\lywsd02mmc_clock.py" --mac AA:BB:CC:DD:EE:FF --log-file "C:\path\to\lywsd02mmc-clock-sync\clock_sync.log"
      ```
-   - 起始位置：`C:\path\to\lywsd02mmc-clock`
+   - 起始位置：`C:\path\to\lywsd02mmc-clock-sync`
 4. **条件**：勾选「唤醒计算机运行此任务」（笔记本休眠时也能自动补跑）
 5. **常规**：选「只在用户登录时运行」，无需保存账户密码
 
 等效命令行（请自行替换路径与 MAC）：
 
 ```cmd
-schtasks /Create /TN "LYWSD02MMC Clock Sync" /TR "\"C:\path\to\python.exe\" \"C:\path\to\lywsd02mmc-clock\code\lywsd02mmc_clock.py\" --mac AA:BB:CC:DD:EE:FF --log-file \"C:\path\to\lywsd02mmc-clock\clock_sync.log\"" /SC DAILY /ST 09:30 /F
+schtasks /Create /TN "LYWSD02MMC Clock Sync" /TR "\"C:\path\to\python.exe\" \"C:\path\to\lywsd02mmc-clock-sync\lywsd02mmc_clock.py\" --mac AA:BB:CC:DD:EE:FF --log-file \"C:\path\to\lywsd02mmc-clock-sync\clock_sync.log\"" /SC DAILY /ST 09:30 /F
 ```
 
 日志默认写到当前工作目录的 `clock_sync.log`，已被 `.gitignore` 忽略。
